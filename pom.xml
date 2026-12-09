@@ -528,287 +528,349 @@
       <version>1.0.0</version>
       <scope>provided</scope>
     </dependency>
-    <!-- Must match jme3-lwjgl3 3.6.1 transitive LWJGL (3.3.2). Pinning 3.2.x
-         caused Eclipse NoClassDefFoundError: org/lwjgl/system/CallbackI$V -->
+    <!-- jme3-lwjgl3 3.6.1 was built against LWJGL 3.3.2. Tamarin 2.6.2 needs
+         lwjgl-openxr 3.3.3, so the whole LWJGL set is pinned there. Pinning
+         older than 3.3.2 caused Eclipse NoClassDefFoundError: CallbackI$V. -->
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-opengl</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-glfw</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-jemalloc</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-openal</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-opencl</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-windows</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-windows-x86</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-linux</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-linux-arm32</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-linux-arm64</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-macos</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-macos-arm64</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-opengl</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-windows</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-opengl</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-windows-x86</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-opengl</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-linux</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-opengl</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-linux-arm32</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-opengl</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-linux-arm64</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-opengl</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-macos</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-opengl</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-macos-arm64</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-glfw</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-windows</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-glfw</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-windows-x86</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-glfw</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-linux</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-glfw</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-linux-arm32</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-glfw</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-linux-arm64</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-glfw</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-macos</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-glfw</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-macos-arm64</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-jemalloc</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-windows</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-jemalloc</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-windows-x86</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-jemalloc</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-linux</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-jemalloc</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-linux-arm32</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-jemalloc</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-linux-arm64</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-jemalloc</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-macos</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-jemalloc</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-macos-arm64</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-openal</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-windows</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-openal</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-windows-x86</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-openal</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-linux</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-openal</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-linux-arm32</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-openal</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-linux-arm64</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-openal</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-macos</classifier>
       <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.lwjgl</groupId>
       <artifactId>lwjgl-openal</artifactId>
-      <version>3.3.2</version>
+      <version>3.3.3</version>
       <classifier>natives-macos-arm64</classifier>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.lwjgl</groupId>
+      <artifactId>lwjgl-egl</artifactId>
+      <version>3.3.3</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.lwjgl</groupId>
+      <artifactId>lwjgl-openxr</artifactId>
+      <version>3.3.3</version>
+      <scope>provided</scope>
+    </dependency>
+    <!-- LWJGL 3.3.3 has no macOS OpenXR natives. -->
+    <dependency>
+      <groupId>org.lwjgl</groupId>
+      <artifactId>lwjgl-openxr</artifactId>
+      <version>3.3.3</version>
+      <classifier>natives-windows</classifier>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.lwjgl</groupId>
+      <artifactId>lwjgl-openxr</artifactId>
+      <version>3.3.3</version>
+      <classifier>natives-windows-x86</classifier>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.lwjgl</groupId>
+      <artifactId>lwjgl-openxr</artifactId>
+      <version>3.3.3</version>
+      <classifier>natives-windows-arm64</classifier>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.lwjgl</groupId>
+      <artifactId>lwjgl-openxr</artifactId>
+      <version>3.3.3</version>
+      <classifier>natives-linux</classifier>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.lwjgl</groupId>
+      <artifactId>lwjgl-openxr</artifactId>
+      <version>3.3.3</version>
+      <classifier>natives-linux-arm32</classifier>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.lwjgl</groupId>
+      <artifactId>lwjgl-openxr</artifactId>
+      <version>3.3.3</version>
+      <classifier>natives-linux-arm64</classifier>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.onemillionworlds</groupId>
+      <artifactId>tamarin</artifactId>
+      <version>2.6.2</version>
       <scope>provided</scope>
     </dependency>
     <!-- JMonkeyEngine end -->

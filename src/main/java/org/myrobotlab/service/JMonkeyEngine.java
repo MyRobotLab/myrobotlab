@@ -49,6 +49,8 @@ import org.myrobotlab.jme3.Jme3App;
 import org.myrobotlab.jme3.Jme3Msg;
 import org.myrobotlab.jme3.Jme3Util;
 import org.myrobotlab.jme3.JmePlatform;
+import org.myrobotlab.jme3.OpenXrControllers;
+import org.myrobotlab.jme3.OpenXrView;
 import org.myrobotlab.jme3.PhysicsTestHelper;
 import org.myrobotlab.jme3.Search;
 import org.myrobotlab.jme3.UserData;
@@ -94,6 +96,8 @@ import org.slf4j.Logger;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.app.state.AppStateManager;
+import com.onemillionworlds.tamarin.openxr.XrAppState;
+import com.onemillionworlds.tamarin.openxr.XrSettings;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.plugins.FileLocator;
 import com.jme3.bounding.BoundingBox;
@@ -746,18 +750,34 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
     if (cam == null || inputManager == null || rootNode == null) {
       return null;
     }
-    refreshDepthCollisionData();
-    CollisionResults results = new CollisionResults();
     Vector2f click2d = inputManager.getCursorPosition();
     Vector3f click3d = cam.getWorldCoordinates(new Vector2f(click2d.x, click2d.y), 0f).clone();
     Vector3f dir = cam.getWorldCoordinates(new Vector2f(click2d.x, click2d.y), 1f).subtractLocal(click3d).normalizeLocal();
-    Ray ray = new Ray(click3d, dir);
+    return pickWithRay(new Ray(click3d, dir), "you clicked");
+  }
+
+  /**
+   * Same pick as a mouse click but from any world-space ray, so an OpenXR
+   * controller trigger can select the OAK-D cloud too. Render thread only.
+   *
+   * @param ray
+   *          world-space origin and direction
+   * @param source
+   *          log prefix, e.g. {@code "you clicked"} or {@code "OpenXR right trigger"}
+   * @return the geometry hit, or null
+   */
+  public Geometry pickWithRay(Ray ray, String source) {
+    if (ray == null || rootNode == null) {
+      return null;
+    }
+    refreshDepthCollisionData();
+    CollisionResults results = new CollisionResults();
     rootNode.collideWith(ray, results);
     DepthPick.Hit hit = DepthPick.firstPick(results);
     if (hit == null) {
       return null;
     }
-    log.info("you clicked {} at {}", hit.geometry.getName(), hit.world);
+    log.info("{} {} at {}", source, hit.geometry.getName(), hit.world);
     JMonkeyEngineConfig cfg = config;
     if (hit.depthOverlay && (cfg == null || cfg.depthClickToIk)) {
       Point p = new Point(hit.world.x, hit.world.y, hit.world.z);
@@ -3586,6 +3606,207 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
   }
 
   /**
+   * Stereo view of the current scene on an OpenXR headset. The desktop window
+   * stays. A running simulator is restarted so the context is OpenGL 4.5 with
+   * vsync off. The OculusRift service uses LibOVR and must not run at the same
+   * time.
+   */
+  public boolean setOpenXr(boolean enabled) {
+    log.warn("View in headset {}", enabled);
+    JMonkeyEngineConfig cfg = (JMonkeyEngineConfig) config;
+    if (cfg == null) {
+      error("Simulator has no config");
+      return false;
+    }
+    cfg.openXr = enabled;
+    if (app == null || settings == null) {
+      error("Simulator window is not running");
+      broadcastState();
+      return cfg.openXr;
+    }
+    String beforeRenderer = settings.getRenderer();
+    boolean beforeVsync = settings.isVSync();
+    JmePlatform.apply(settings, cfg, Platform.getLocalInstance());
+    app.setSettings(settings);
+    boolean restart = !java.util.Objects.equals(beforeRenderer, settings.getRenderer()) || beforeVsync != settings.isVSync();
+    if (restart) {
+      log.warn("Restarting the simulator window for OpenGL {}", settings.getRenderer());
+      app.restart();
+      // runLoop applies the new context before the following simpleUpdate.
+      // Two frames covers both "restart already pending this loop" and
+      // "restart happens on the next loop".
+      openXrBindDelay = 2;
+    } else {
+      openXrBindDelay = 1;
+    }
+    broadcastState();
+    return cfg.openXr;
+  }
+
+  public boolean getOpenXr() {
+    return config != null && ((JMonkeyEngineConfig) config).openXr;
+  }
+
+  /**
+   * Attach or drop the headset session. {@code simpleInitApp} calls this for a
+   * simulator that was started with {@code openXr} already set. The checkbox
+   * calls {@link #bindOpenXrView()} later, because a context restart does not
+   * enter {@code simpleInitApp} again.
+   *
+   * @return a user-visible failure, or null when the session was attached or
+   *         turned off
+   */
+  private String syncOpenXrView() {
+    if (stateManager == null) {
+      return "Simulator is not running";
+    }
+    JMonkeyEngineConfig cfg = (JMonkeyEngineConfig) config;
+    boolean arm = Platform.getLocalInstance().isArm();
+    boolean enable = cfg != null && cfg.openXr && !arm;
+    if (cfg != null && cfg.openXr && arm) {
+      return "OpenXR is desktop-only; the headset view was not started";
+    }
+    detachOpenXrControllers();
+    XrAppState existing = stateManager.getState(XrAppState.class);
+    if (existing != null) {
+      stateManager.detach(existing);
+    }
+    if (!enable) {
+      return null;
+    }
+    if (!OpenXrView.runtimeAvailable()) {
+      return "OpenXR runtime not available. Start the Meta PC app and set it as the active OpenXR runtime.";
+    }
+    XrSettings xrSettings = new XrSettings();
+    xrSettings.setMainCameraFollowsVrCamera(false);
+    xrSettings.setEarsFollowVrCamera(false);
+    stateManager.attach(new OpenXrView.Session(xrSettings, this));
+    log.info("OpenXR view attached");
+    if (cfg.openXrControllers) {
+      stateManager.attach(new OpenXrControllers(this));
+      log.info("OpenXR controllers attached");
+    }
+    return null;
+  }
+
+  private void detachOpenXrControllers() {
+    if (stateManager == null) {
+      return;
+    }
+    OpenXrControllers controllers = stateManager.getState(OpenXrControllers.class);
+    if (controllers != null) {
+      stateManager.detach(controllers);
+    }
+  }
+
+  /**
+   * Track the Touch controllers and move with the thumbsticks while the
+   * headset view is on. Takes effect immediately on a running session.
+   */
+  public boolean setOpenXrControllers(boolean enabled) {
+    JMonkeyEngineConfig cfg = config;
+    if (cfg == null) {
+      return false;
+    }
+    cfg.openXrControllers = enabled;
+    if (app != null) {
+      app.enqueue(() -> {
+        if (stateManager == null) {
+          return null;
+        }
+        detachOpenXrControllers();
+        XrAppState session = stateManager.getState(XrAppState.class);
+        if (enabled && session != null) {
+          stateManager.attach(new OpenXrControllers(this));
+        }
+        return null;
+      });
+    }
+    broadcastState();
+    return cfg.openXrControllers;
+  }
+
+  /** Left-stick walking speed, meters per second. */
+  public float setOpenXrMoveSpeed(float metersPerSecond) {
+    if (config != null) {
+      config.openXrMoveSpeed = Math.max(0f, metersPerSecond);
+      broadcastState();
+      return config.openXrMoveSpeed;
+    }
+    return metersPerSecond;
+  }
+
+  /** Right-stick smooth-turn rate, degrees per second at full deflection. */
+  public float setOpenXrTurnSpeedDeg(float degreesPerSecond) {
+    if (config != null) {
+      config.openXrSmoothTurnDegPerSec = Math.max(0f, degreesPerSecond);
+      broadcastState();
+      return config.openXrSmoothTurnDegPerSec;
+    }
+    return degreesPerSecond;
+  }
+
+  /** Degrees per right-stick flick; 0 (default) keeps smooth turning. */
+  public float setOpenXrSnapTurnDeg(float degrees) {
+    if (config != null) {
+      config.openXrSnapTurnDeg = Math.max(0f, degrees);
+      broadcastState();
+      return config.openXrSnapTurnDeg;
+    }
+    return degrees;
+  }
+
+  /**
+   * Put the headset back where the desktop camera is. Controller Y/B calls
+   * this on the render thread; the WebGui may call it from any thread.
+   */
+  public void recenterOpenXr() {
+    if (app == null) {
+      return;
+    }
+    if (Thread.currentThread().getName().startsWith("jME3")) {
+      placeOpenXrObserver();
+      return;
+    }
+    app.enqueue(() -> {
+      placeOpenXrObserver();
+      return null;
+    });
+  }
+
+  /** Run on the jME thread once the GL context matches {@code openXr}. */
+  private void bindOpenXrView() {
+    log.warn("Binding OpenXR view");
+    String failure = syncOpenXrView();
+    if (failure != null) {
+      error(failure);
+      return;
+    }
+    JMonkeyEngineConfig cfg = (JMonkeyEngineConfig) config;
+    if (cfg != null && cfg.openXr) {
+      placeOpenXrObserver();
+    }
+  }
+
+  /**
+   * Stand the headset where the desktop camera is, after {@code lookAt} has
+   * aimed that camera at the robot. Eye cameras render {@code rootNode}; the
+   * depth HUD stays on the window.
+   */
+  private void placeOpenXrObserver() {
+    if (stateManager == null || camera == null) {
+      return;
+    }
+    XrAppState xr = stateManager.getState(XrAppState.class);
+    if (xr == null) {
+      return;
+    }
+    camera.updateGeometricState();
+    xr.setObserverPosition(camera.getWorldTranslation().clone());
+    xr.setObserverRotation(camera.getWorldRotation().clone());
+  }
+
+  /**
    * FABRIK {@code publishReachCloud} — world-meter palm samples, Y-up.
    */
   public void onReachCloud(PointCloud pc) {
@@ -4130,6 +4351,13 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
 
   transient private Thread mainThread;
 
+  /**
+   * Frames left before {@link #bindOpenXrView()} runs on {@code jME3 Main}.
+   * A context restart is applied at the start of the next loop, so the session
+   * must not be created in the same turn that requested the restart.
+   */
+  private transient volatile int openXrBindDelay;
+
   public void simpleInitApp() {
     simpleInitApp(app);
   }
@@ -4375,12 +4603,20 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
       PhysicsTestHelper.createBallShooter(jmeApp, rootNode, bulletAppState.getPhysicsSpace());
     }
 
+    String openXrFailure = syncOpenXrView();
+    if (openXrFailure != null && config != null && ((JMonkeyEngineConfig) config).openXr) {
+      error(openXrFailure);
+    }
   }
 
   public void simpleUpdate(float tpf) {
 
     // start the clock on how much time we will take
     startUpdateTs = System.currentTimeMillis();
+
+    if (openXrBindDelay > 0 && --openXrBindDelay == 0) {
+      bindOpenXrView();
+    }
 
     updateHandPositionHud();
 
@@ -5171,9 +5407,13 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
       }
       applyNodeMappings(config);
       if (lookAt != null) {
-        cameraLookAt(lookAt);
+        orbitPanOffset.set(0, 0, 0);
+        if (util != null) {
+          util.lookAt(CAMERA, lookAt);
+        }
       }
       ensureChestDepthCameraOnRenderThread(config);
+      placeOpenXrObserver();
     }, 120);
     if (!ok) {
       log.error("loadDelayed scene setup failed or timed out - continuing without full node mappers");

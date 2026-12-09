@@ -84,6 +84,17 @@ public class OakD extends Service<OakDConfig> implements PointCloudPublisher, De
    */
   public static final String DEPTHAI_PIP_SPEC = "depthai>=3.2.0,<4";
 
+  /** Lowest DepthAI release the Smart App Control step-down may fall back to. */
+  public static final String DEPTHAI_MIN_VERSION = "3.2.0";
+
+  /**
+   * How many older DepthAI releases to try when Windows Smart App Control
+   * blocks the native module of the one pip picked. The verdict is per file,
+   * so neighbouring releases are often allowed (3.10.0 and 3.7.1 were, 3.12.0,
+   * 3.11.0, 3.9.0 and 3.8.0 were not, on one machine).
+   */
+  public static final int APP_CONTROL_STEP_DOWNS = 6;
+
   /**
    * Luxonis still publishes some wheels only on this index. If the host is
    * unreachable the installer retries against PyPI, which has the aarch64
@@ -150,6 +161,14 @@ public class OakD extends Service<OakDConfig> implements PointCloudPublisher, De
           warn(importError);
         } else if (needsDepthaiInstall(importError)) {
           installDepthAi();
+        } else if (blockedByAppControl(importError)) {
+          String stepDownError = stepDownDepthaiForAppControl(importError);
+          if (stepDownError != null) {
+            lastError = stepDownError;
+            error(stepDownError);
+          } else {
+            lastError = null;
+          }
         } else if (importError != null) {
           if (importError.toLowerCase().contains("libusb") && py4j.tryAptInstall("libusb-1.0-0")) {
             importError = py4j.venvImportError("depthai", "numpy");
@@ -407,6 +426,101 @@ public class OakD extends Service<OakDConfig> implements PointCloudPublisher, De
         || text.contains("venv python was not found");
   }
 
+  /**
+   * Windows Smart App Control (or a WDAC policy) refused to map the depthai
+   * native module. Reinstalling the same wheel does not help; an older release
+   * with a different file hash often does.
+   */
+  static boolean blockedByAppControl(String importError) {
+    if (importError == null) {
+      return false;
+    }
+    String text = importError.toLowerCase();
+    return text.contains("application control policy") || text.contains("blocked this file");
+  }
+
+  /**
+   * Pip requirement for the release just below {@code installedVersion}, kept
+   * above {@link #DEPTHAI_MIN_VERSION}. Null when there is nothing lower to try.
+   */
+  static String depthaiStepDownSpec(String installedVersion) {
+    if (installedVersion == null || !installedVersion.matches("\\d+(\\.\\d+)*")) {
+      return null;
+    }
+    if (compareVersions(installedVersion, DEPTHAI_MIN_VERSION) <= 0) {
+      return null;
+    }
+    return "depthai>=" + DEPTHAI_MIN_VERSION + ",<" + installedVersion;
+  }
+
+  static int compareVersions(String a, String b) {
+    String[] pa = a.split("\\.");
+    String[] pb = b.split("\\.");
+    int n = Math.max(pa.length, pb.length);
+    for (int i = 0; i < n; i++) {
+      int x = i < pa.length ? Integer.parseInt(pa[i]) : 0;
+      int y = i < pb.length ? Integer.parseInt(pb[i]) : 0;
+      if (x != y) {
+        return Integer.compare(x, y);
+      }
+    }
+    return 0;
+  }
+
+  static String appControlHint(String blockedVersions) {
+    return "Windows Smart App Control blocked the depthai native module (tried " + blockedVersions
+        + "). It allows files by reputation, not by signature, and has no per-file exceptions. "
+        + "Either turn it off (Windows Security > App & browser control > Smart App Control) or pin a release "
+        + "that is allowed on this machine, for example: data\\Py4j\\venv\\Scripts\\python.exe -m pip install depthai==3.10.0";
+  }
+
+  /**
+   * Walk down DepthAI releases until one imports. Each step installs
+   * {@code depthai>=3.2.0,<installed}, so pip picks the next lower release,
+   * and then re-tests the import.
+   *
+   * @return null on success, otherwise the error to report
+   */
+  private String stepDownDepthaiForAppControl(String firstError) {
+    StringBuilder tried = new StringBuilder();
+    String importError = firstError;
+    for (int i = 0; i < APP_CONTROL_STEP_DOWNS; i++) {
+      String installed = py4j.venvPackageVersion("depthai");
+      if (installed == null) {
+        return "depthai native module is blocked by Application Control and its installed version could not be read: "
+            + importError;
+      }
+      if (tried.length() > 0) {
+        tried.append(", ");
+      }
+      tried.append(installed);
+      String spec = depthaiStepDownSpec(installed);
+      if (spec == null) {
+        return appControlHint(tried.toString());
+      }
+      warn("Smart App Control blocked depthai %s; installing the previous release (%s)", installed, spec);
+      try {
+        py4j.installPipPackages(List.of(spec), depthaiPipOptions(true));
+      } catch (IOException luxonisFailed) {
+        try {
+          py4j.installPipPackages(List.of(spec), depthaiPipOptions(false));
+        } catch (IOException pypiFailed) {
+          return "Could not install an older depthai after Smart App Control blocked " + tried + ": "
+              + pypiFailed.getMessage();
+        }
+      }
+      importError = py4j.venvImportError("depthai", "numpy");
+      if (importError == null) {
+        info("depthai %s imports in the Py4j venv (Smart App Control allowed it)", py4j.venvPackageVersion("depthai"));
+        return null;
+      }
+      if (!blockedByAppControl(importError)) {
+        return "depthai import failed after stepping down from " + tried + ": " + importError;
+      }
+    }
+    return appControlHint(tried.toString());
+  }
+
   static boolean usePiwheels(String machine) {
     if (machine == null) {
       return false;
@@ -422,6 +536,9 @@ public class OakD extends Service<OakDConfig> implements PointCloudPublisher, De
       if (py4j.tryAptInstall("libusb-1.0-0")) {
         importError = py4j.venvImportError("depthai", "numpy");
       }
+    }
+    if (importError != null && blockedByAppControl(importError)) {
+      importError = stepDownDepthaiForAppControl(importError);
     }
     if (importError == null) {
       return null;
@@ -869,6 +986,9 @@ public class OakD extends Service<OakDConfig> implements PointCloudPublisher, De
       }
       ensureMovidiusUdev();
       String depthaiError = py4j.venvImportError("depthai");
+      if (blockedByAppControl(depthaiError)) {
+        depthaiError = stepDownDepthaiForAppControl(depthaiError);
+      }
       if (depthaiError != null && !depthaiError.contains("timed out")) {
         lastError = "depthai is not importable in the Py4j venv: " + depthaiError;
         error(lastError);

@@ -1,3 +1,50 @@
+<h3>OpenXR</h3>
+<p class="text-muted">Show this scene in an Oculus Rift. The Meta PC app must be the active OpenXR runtime.
+The desktop window keeps the mouse orbit. Do not also start the OculusRift service.</p>
+<div class="alert alert-warning" ng-if="service.config && service.config.openXr === undefined">
+    This simulator was started from a build without OpenXR support (its config has no <code>openXr</code> field),
+    so these buttons cannot reach it. Rebuild and restart the Java process, then reload this page.
+</div>
+<div ng-if="service.config.openXr !== undefined" class="text-muted">headset {{service.config.openXr ? 'on' : 'off'}}</div>
+<label>
+    <input type="checkbox" ng-model="service.config.openXr" ng-change="setOpenXr(service.config.openXr)"/>
+    View in headset
+</label>
+<button type="button" class="btn btn-primary btn-sm" ng-click="setOpenXr(true)">Start headset</button>
+<button type="button" class="btn btn-default btn-sm" ng-click="setOpenXr(false)">Stop headset</button>
+<button type="button" class="btn btn-default btn-sm" ng-click="recenterOpenXr()">Recenter</button>
+<div ng-if="service.config.openXrControllers !== undefined">
+    <label>
+        <input type="checkbox" ng-model="service.config.openXrControllers" ng-change="setOpenXrControllers()"/>
+        Touch controllers and thumbstick movement
+    </label>
+    <p class="text-muted">Left stick walks where you look. Right stick left/right turns smoothly, up/down rises.
+    Trigger picks the scene like a mouse click. Y / B recenters. X / A hides the aim rays.</p>
+    <table class="table">
+        <tr>
+            <td style="width: 8em;">walk m/s</td>
+            <td>
+                <input type="number" class="form-control" style="width: 8em; display: inline-block;" min="0" max="10" step="0.1"
+                    ng-model="service.config.openXrMoveSpeed" ng-change="setOpenXrMoveSpeed()"/>
+            </td>
+        </tr>
+        <tr>
+            <td>turn &deg;/s</td>
+            <td>
+                <input type="number" class="form-control" style="width: 8em; display: inline-block;" min="0" max="360" step="5"
+                    ng-model="service.config.openXrSmoothTurnDegPerSec" ng-change="setOpenXrTurnSpeedDeg()"/>
+            </td>
+        </tr>
+        <tr>
+            <td>snap turn &deg;</td>
+            <td>
+                <input type="number" class="form-control" style="width: 8em; display: inline-block;" min="0" max="180" step="5"
+                    ng-model="service.config.openXrSnapTurnDeg" ng-change="setOpenXrSnapTurnDeg()"/>
+                <span class="text-muted">0 = smooth (default); above 0 snaps by this much per flick</span>
+            </td>
+        </tr>
+    </table>
+</div>
 <h3>left hand reach</h3>
 <p class="text-muted">Cyan cloud of palm positions the InMoov left arm can reach (forward kinematics over joint limits). Same overlay as the FABRIK panel checkbox.</p>
 <label>
