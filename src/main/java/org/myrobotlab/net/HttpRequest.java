@@ -271,7 +271,7 @@ public class HttpRequest {
     int contentLength = -1;
 
     // a little weird - this will throw NoSuchElementException
-    // if nothing was recieved
+    // if nothing was received
     contentType = connection.getContentType();
     contentLength = connection.getContentLength();
 
