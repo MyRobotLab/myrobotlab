@@ -572,6 +572,43 @@ public class Py4j extends Service<Py4jConfig> implements GatewayServerListener, 
   }
 
   /**
+   * Installed version of a distribution in the venv, read from its metadata
+   * (no import, no pip, no network). Useful when the module itself cannot be
+   * imported, for example because the OS blocked its native library.
+   *
+   * @param distribution
+   *          pip distribution name such as {@code depthai}
+   * @return the version string, or null when the venv or the package is missing
+   */
+  public String venvPackageVersion(String distribution) {
+    if (distribution == null || !distribution.matches("[A-Za-z0-9_.-]+")) {
+      return null;
+    }
+    String python = venvPythonPath();
+    if (python == null) {
+      return null;
+    }
+    String code = "import importlib.metadata as m; print(m.version('" + distribution + "'))";
+    try {
+      CommandResult result = runCommand(List.of(python, "-c", code), null, 20_000);
+      if (result.exit != 0) {
+        return null;
+      }
+      String[] lines = result.output.split("\\R");
+      for (int i = lines.length - 1; i >= 0; i--) {
+        String line = lines[i].trim();
+        if (!line.isEmpty()) {
+          return line;
+        }
+      }
+      return null;
+    } catch (IOException e) {
+      log.info("package version probe failed: {}", e.getMessage());
+      return null;
+    }
+  }
+
+  /**
    * Create {@code data/Py4j/venv} when it is missing and make sure pip and
    * py4j import. On Debian and Raspberry Pi OS, {@code python3 -m venv} fails
    * until the separate {@code python3-venv} package is installed; this tries

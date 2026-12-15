@@ -41,6 +41,7 @@ import org.myrobotlab.framework.interfaces.Attachable;
 import org.myrobotlab.framework.interfaces.ServiceInterface;
 import org.myrobotlab.io.FileIO;
 import org.myrobotlab.jme3.AnalogHandler;
+import org.myrobotlab.jme3.ChestDepthMount;
 import org.myrobotlab.jme3.DepthPick;
 import org.myrobotlab.jme3.HudText;
 import org.myrobotlab.jme3.Interpolator;
@@ -48,6 +49,8 @@ import org.myrobotlab.jme3.Jme3App;
 import org.myrobotlab.jme3.Jme3Msg;
 import org.myrobotlab.jme3.Jme3Util;
 import org.myrobotlab.jme3.JmePlatform;
+import org.myrobotlab.jme3.OpenXrControllers;
+import org.myrobotlab.jme3.OpenXrView;
 import org.myrobotlab.jme3.PhysicsTestHelper;
 import org.myrobotlab.jme3.Search;
 import org.myrobotlab.jme3.UserData;
@@ -93,6 +96,8 @@ import org.slf4j.Logger;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.app.state.AppStateManager;
+import com.onemillionworlds.tamarin.openxr.XrAppState;
+import com.onemillionworlds.tamarin.openxr.XrSettings;
 import com.jme3.asset.AssetManager;
 import com.jme3.asset.plugins.FileLocator;
 import com.jme3.bounding.BoundingBox;
@@ -233,6 +238,12 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
 
   protected static final String IK_LEFT_HAND_MARKER = "_marker.ikLeftHand";
 
+  /**
+   * Distal finger nodes, then the wrist pin. Blue/red HUD dots and the arm
+   * solver's end effector both use this order, so wrist roll moves the same point.
+   */
+  private static final String[] GRASP_NODE_SUFFIXES = { "majeure3", "index3", "majeure", "index", "wrist" };
+
   /** World-space radius of the left/right hand position dots. */
   protected float handMarkerRadius = 0.05f;
 
@@ -242,10 +253,10 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
 
   protected transient Geometry ikLeftHandMarker;
 
-  /** IK Cartesian goal in world coordinates (green marker). */
+  /** IK Cartesian goal in world coordinates (green marker). The solver palm is the grasp point past the wrist. */
   protected Vector3f ikLeftHandGoal;
 
-  /** Latest IK forward-kinematics palm (HUD). */
+  /** Latest IK forward-kinematics grasp point, including the wrist (HUD). */
   protected Vector3f ikLeftHandCurrent;
 
   /** Displayed green marker: goal if set, otherwise current FK. */
@@ -739,18 +750,34 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
     if (cam == null || inputManager == null || rootNode == null) {
       return null;
     }
-    refreshDepthCollisionData();
-    CollisionResults results = new CollisionResults();
     Vector2f click2d = inputManager.getCursorPosition();
     Vector3f click3d = cam.getWorldCoordinates(new Vector2f(click2d.x, click2d.y), 0f).clone();
     Vector3f dir = cam.getWorldCoordinates(new Vector2f(click2d.x, click2d.y), 1f).subtractLocal(click3d).normalizeLocal();
-    Ray ray = new Ray(click3d, dir);
+    return pickWithRay(new Ray(click3d, dir), "you clicked");
+  }
+
+  /**
+   * Same pick as a mouse click but from any world-space ray, so an OpenXR
+   * controller trigger can select the OAK-D cloud too. Render thread only.
+   *
+   * @param ray
+   *          world-space origin and direction
+   * @param source
+   *          log prefix, e.g. {@code "you clicked"} or {@code "OpenXR right trigger"}
+   * @return the geometry hit, or null
+   */
+  public Geometry pickWithRay(Ray ray, String source) {
+    if (ray == null || rootNode == null) {
+      return null;
+    }
+    refreshDepthCollisionData();
+    CollisionResults results = new CollisionResults();
     rootNode.collideWith(ray, results);
     DepthPick.Hit hit = DepthPick.firstPick(results);
     if (hit == null) {
       return null;
     }
-    log.info("you clicked {} at {}", hit.geometry.getName(), hit.world);
+    log.info("{} {} at {}", source, hit.geometry.getName(), hit.world);
     JMonkeyEngineConfig cfg = config;
     if (hit.depthOverlay && (cfg == null || cfg.depthClickToIk)) {
       Point p = new Point(hit.world.x, hit.world.y, hit.world.z);
@@ -767,8 +794,8 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
   /**
    * WebGui click on the aligned RGB or depth image. {@code sample} is camera
    * meters (X right, Y down, Z forward). Placed on the chest overlay with the
-   * same scale and Y flip as the mesh, then published like a simulator click
-   * so FABRIK moves the arm.
+   * same {@code (-x, -y, z)} mapping as the mesh, then published like a
+   * simulator click so FABRIK moves the arm.
    */
   public void clickFromCamera(DepthImageClick sample) {
     if (sample == null) {
@@ -786,7 +813,8 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
 
   private void emitCameraClick(DepthImageClick sample) {
     float scale = depthVertexScale();
-    Vector3f local = new Vector3f(sample.camX * scale, -sample.camY * scale, sample.camZ * scale);
+    Vector3f local = new Vector3f(DepthCloudJme.overlayX(sample.camX, scale), DepthCloudJme.overlayY(sample.camY, scale),
+        DepthCloudJme.overlayZ(sample.camZ, scale));
     Vector3f world = local;
     boolean posed = depthOverlayNode != null && depthOverlayNode.getParent() != null;
     if (posed) {
@@ -822,9 +850,9 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
     if (Math.abs(scale) < 1e-6f) {
       scale = 1f;
     }
-    float camX = local.x / scale;
-    float camY = -local.y / scale;
-    float camZ = local.z / scale;
+    float camX = DepthCloudJme.cameraX(local.x, scale);
+    float camY = DepthCloudJme.cameraY(local.y, scale);
+    float camZ = DepthCloudJme.cameraZ(local.z, scale);
     float[] norm = DepthImageClick.normalize(frame, camX, camY, camZ);
     if (norm == null) {
       return null;
@@ -1654,8 +1682,8 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
   }
 
   /**
-   * Camera frame (X right, Y down, Z forward) → JME local (X right, Y up, Z
-   * forward). Each sample is a cube on {@link #depthOverlayNode} (not under
+   * Camera frame (X right, Y down, Z forward) → overlay local
+   * {@code (-x, -y, z)} so left and right are not mirrored. Each sample is a cube on {@link #depthOverlayNode} (not under
    * VinMoov) so torso motion is copied via {@link #syncDepthOverlayPose()}.
    */
   private void writePointCloudBuffers(PointCloud pc) {
@@ -1708,7 +1736,7 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
 
   /**
    * Organized depth grid → RGB-textured triangles on {@link #depthOverlayNode}.
-   * Camera Y is flipped to JME Y-up, same as voxels.
+   * Same {@code (-x, -y, z)} camera mapping as the voxels.
    */
   protected void initDepthRgbMesh(DepthToRgbMesh.Result mesh, byte[] rgb, int texW, int texH) {
     int n = Math.max(1, mesh.vertexCount);
@@ -1755,9 +1783,9 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
     float[] p = mesh.positions;
     for (int i = 0; i < n; i++) {
       int o = i * 3;
-      depthMeshPosBuffer.put(p[o] * scale);
-      depthMeshPosBuffer.put(-p[o + 1] * scale);
-      depthMeshPosBuffer.put(p[o + 2] * scale);
+      depthMeshPosBuffer.put(DepthCloudJme.overlayX(p[o], scale));
+      depthMeshPosBuffer.put(DepthCloudJme.overlayY(p[o + 1], scale));
+      depthMeshPosBuffer.put(DepthCloudJme.overlayZ(p[o + 2], scale));
     }
     if (n == 0) {
       depthMeshPosBuffer.put(0f).put(0f).put(0f);
@@ -2614,8 +2642,10 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
       }
     }
     camNode.setLocalTranslation(local);
-    camNode.setLocalRotation(new Quaternion().fromAngles(cfg.chestCameraPitchDeg * FastMath.DEG_TO_RAD,
-        cfg.chestCameraYawDeg * FastMath.DEG_TO_RAD, cfg.chestCameraRollDeg * FastMath.DEG_TO_RAD));
+    // topStom's bind pose looks slightly up; the chest plate child cancels it.
+    // Copy that plate so the cone and depth mesh sit on the horizon.
+    camNode.setLocalRotation(ChestDepthMount.localRotation(parent, camNode, cfg.chestCameraPitchDeg, cfg.chestCameraYawDeg,
+        cfg.chestCameraRollDeg));
     chestDepthCameraNode = camNode;
     syncDepthOverlayPose();
     String parentName = parent.getName();
@@ -3061,10 +3091,13 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
   }
 
   /**
-   * Upper-left HUD + colored dots at InMoov left/right hand world positions.
-   * Blue = left, red = right. Called each frame from {@link #simpleUpdate(float)}.
-   * Positioned from the GUI camera so a resize or DPI scale cannot drop it
-   * onto the OAK-D heatmap in the lower-left.
+   * Upper-left HUD + colored dots at the InMoov grasp points. Blue = left mesh,
+   * red = right mesh, green = left IK goal (or the solver palm when no goal is
+   * set). The mesh dots use the same finger node the arm chain treats as the
+   * end effector, past the wrist, so wrist roll moves them with the solver.
+   * Called each frame from {@link #simpleUpdate(float)}. Positioned from the
+   * GUI camera so a resize or DPI scale cannot drop it onto the OAK-D heatmap
+   * in the lower-left.
    */
   protected void updateHandPositionHud() {
     if (!showHandPositions || app == null || rootNode == null) {
@@ -3079,8 +3112,8 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
       }
     }
 
-    Spatial leftHand = findHandSpatial(robot, "left");
-    Spatial rightHand = findHandSpatial(robot, "right");
+    Spatial leftHand = findGraspSpatial(robot, "left");
+    Spatial rightHand = findGraspSpatial(robot, "right");
     Vector3f left = leftHand != null ? leftHand.getWorldTranslation() : null;
     Vector3f right = rightHand != null ? rightHand.getWorldTranslation() : null;
     Vector3f ikLeft = ikLeftHandWorld;
@@ -3199,8 +3232,23 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
     }
   }
 
+  /**
+   * Finger node the solver drives, then the wrist pin. Same order as
+   * {@link #getGraspWorldTranslation}. Must run on the render thread.
+   */
+  private Spatial findGraspSpatial(String robot, String side) {
+    String hand = robot + "." + side + "Hand.";
+    for (String suffix : GRASP_NODE_SUFFIXES) {
+      Spatial spatial = find(hand + suffix);
+      if (spatial != null) {
+        return spatial;
+      }
+    }
+    return findHandSpatial(robot, side);
+  }
+
+  /** Wrist pin. The grasp point used by the HUD and the solver is past this. */
   private Spatial findHandSpatial(String robot, String side) {
-    // Prefer wrist (configured InMoov hand root); fall back to common aliases
     String[] candidates = new String[] {
         robot + "." + side + "Hand.wrist",
         robot + "." + side + "Hand",
@@ -3411,7 +3459,7 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
    */
   public List<JointFrame> getArmJointFrames(String robot, String side) {
     String prefix = robot + "." + side + "Arm.";
-    return getJointFrames(prefix + "omoplate", prefix + "shoulder", prefix + "rotate", prefix + "bicep");
+    return getJointFrames(prefix + "omoplate", prefix + "shoulder", prefix + "rotate", prefix + "bicep", robot + "." + side + "Hand.wrist");
   }
 
   /**
@@ -3428,6 +3476,31 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
       }
     }
     return chain;
+  }
+
+  /**
+   * World position the arm solver should reach: a finger node distal to the
+   * wrist, so wrist roll moves the target. Falls back to the wrist pin when
+   * the hand mesh has no finger nodes.
+   */
+  public Point3df getGraspWorldTranslation(String robot, String side) {
+    if (app == null) {
+      log.warn("getGraspWorldTranslation({}, {}) — JME app not started", robot, side);
+      return null;
+    }
+    try {
+      return enqueueGet(() -> {
+        Spatial spatial = findGraspSpatial(robot, side);
+        if (spatial == null) {
+          return null;
+        }
+        Vector3f v = spatial.getWorldTranslation();
+        return new Point3df(v.x, v.y, v.z);
+      }, 5, TimeUnit.SECONDS);
+    } catch (Exception e) {
+      log.error("getGraspWorldTranslation({}, {}) failed", robot, side, e);
+      return null;
+    }
   }
 
   /**
@@ -3500,7 +3573,7 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
 
   /**
    * Show or hide the cyan left-hand reach cloud. When turning on with no cloud
-   * yet, sample VinMoov's left arm (omoplate → wrist) via forward kinematics.
+   * yet, sample VinMoov's left arm (omoplate → grasp point) via forward kinematics.
    */
   public boolean setReachCloud(boolean show) {
     if (config == null) {
@@ -3530,6 +3603,207 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
 
   public boolean getReachCloud() {
     return config != null && config.reachCloud;
+  }
+
+  /**
+   * Stereo view of the current scene on an OpenXR headset. The desktop window
+   * stays. A running simulator is restarted so the context is OpenGL 4.5 with
+   * vsync off. The OculusRift service uses LibOVR and must not run at the same
+   * time.
+   */
+  public boolean setOpenXr(boolean enabled) {
+    log.warn("View in headset {}", enabled);
+    JMonkeyEngineConfig cfg = (JMonkeyEngineConfig) config;
+    if (cfg == null) {
+      error("Simulator has no config");
+      return false;
+    }
+    cfg.openXr = enabled;
+    if (app == null || settings == null) {
+      error("Simulator window is not running");
+      broadcastState();
+      return cfg.openXr;
+    }
+    String beforeRenderer = settings.getRenderer();
+    boolean beforeVsync = settings.isVSync();
+    JmePlatform.apply(settings, cfg, Platform.getLocalInstance());
+    app.setSettings(settings);
+    boolean restart = !java.util.Objects.equals(beforeRenderer, settings.getRenderer()) || beforeVsync != settings.isVSync();
+    if (restart) {
+      log.warn("Restarting the simulator window for OpenGL {}", settings.getRenderer());
+      app.restart();
+      // runLoop applies the new context before the following simpleUpdate.
+      // Two frames covers both "restart already pending this loop" and
+      // "restart happens on the next loop".
+      openXrBindDelay = 2;
+    } else {
+      openXrBindDelay = 1;
+    }
+    broadcastState();
+    return cfg.openXr;
+  }
+
+  public boolean getOpenXr() {
+    return config != null && ((JMonkeyEngineConfig) config).openXr;
+  }
+
+  /**
+   * Attach or drop the headset session. {@code simpleInitApp} calls this for a
+   * simulator that was started with {@code openXr} already set. The checkbox
+   * calls {@link #bindOpenXrView()} later, because a context restart does not
+   * enter {@code simpleInitApp} again.
+   *
+   * @return a user-visible failure, or null when the session was attached or
+   *         turned off
+   */
+  private String syncOpenXrView() {
+    if (stateManager == null) {
+      return "Simulator is not running";
+    }
+    JMonkeyEngineConfig cfg = (JMonkeyEngineConfig) config;
+    boolean arm = Platform.getLocalInstance().isArm();
+    boolean enable = cfg != null && cfg.openXr && !arm;
+    if (cfg != null && cfg.openXr && arm) {
+      return "OpenXR is desktop-only; the headset view was not started";
+    }
+    detachOpenXrControllers();
+    XrAppState existing = stateManager.getState(XrAppState.class);
+    if (existing != null) {
+      stateManager.detach(existing);
+    }
+    if (!enable) {
+      return null;
+    }
+    if (!OpenXrView.runtimeAvailable()) {
+      return "OpenXR runtime not available. Start the Meta PC app and set it as the active OpenXR runtime.";
+    }
+    XrSettings xrSettings = new XrSettings();
+    xrSettings.setMainCameraFollowsVrCamera(false);
+    xrSettings.setEarsFollowVrCamera(false);
+    stateManager.attach(new OpenXrView.Session(xrSettings, this));
+    log.info("OpenXR view attached");
+    if (cfg.openXrControllers) {
+      stateManager.attach(new OpenXrControllers(this));
+      log.info("OpenXR controllers attached");
+    }
+    return null;
+  }
+
+  private void detachOpenXrControllers() {
+    if (stateManager == null) {
+      return;
+    }
+    OpenXrControllers controllers = stateManager.getState(OpenXrControllers.class);
+    if (controllers != null) {
+      stateManager.detach(controllers);
+    }
+  }
+
+  /**
+   * Track the Touch controllers and move with the thumbsticks while the
+   * headset view is on. Takes effect immediately on a running session.
+   */
+  public boolean setOpenXrControllers(boolean enabled) {
+    JMonkeyEngineConfig cfg = config;
+    if (cfg == null) {
+      return false;
+    }
+    cfg.openXrControllers = enabled;
+    if (app != null) {
+      app.enqueue(() -> {
+        if (stateManager == null) {
+          return null;
+        }
+        detachOpenXrControllers();
+        XrAppState session = stateManager.getState(XrAppState.class);
+        if (enabled && session != null) {
+          stateManager.attach(new OpenXrControllers(this));
+        }
+        return null;
+      });
+    }
+    broadcastState();
+    return cfg.openXrControllers;
+  }
+
+  /** Left-stick walking speed, meters per second. */
+  public float setOpenXrMoveSpeed(float metersPerSecond) {
+    if (config != null) {
+      config.openXrMoveSpeed = Math.max(0f, metersPerSecond);
+      broadcastState();
+      return config.openXrMoveSpeed;
+    }
+    return metersPerSecond;
+  }
+
+  /** Right-stick smooth-turn rate, degrees per second at full deflection. */
+  public float setOpenXrTurnSpeedDeg(float degreesPerSecond) {
+    if (config != null) {
+      config.openXrSmoothTurnDegPerSec = Math.max(0f, degreesPerSecond);
+      broadcastState();
+      return config.openXrSmoothTurnDegPerSec;
+    }
+    return degreesPerSecond;
+  }
+
+  /** Degrees per right-stick flick; 0 (default) keeps smooth turning. */
+  public float setOpenXrSnapTurnDeg(float degrees) {
+    if (config != null) {
+      config.openXrSnapTurnDeg = Math.max(0f, degrees);
+      broadcastState();
+      return config.openXrSnapTurnDeg;
+    }
+    return degrees;
+  }
+
+  /**
+   * Put the headset back where the desktop camera is. Controller Y/B calls
+   * this on the render thread; the WebGui may call it from any thread.
+   */
+  public void recenterOpenXr() {
+    if (app == null) {
+      return;
+    }
+    if (Thread.currentThread().getName().startsWith("jME3")) {
+      placeOpenXrObserver();
+      return;
+    }
+    app.enqueue(() -> {
+      placeOpenXrObserver();
+      return null;
+    });
+  }
+
+  /** Run on the jME thread once the GL context matches {@code openXr}. */
+  private void bindOpenXrView() {
+    log.warn("Binding OpenXR view");
+    String failure = syncOpenXrView();
+    if (failure != null) {
+      error(failure);
+      return;
+    }
+    JMonkeyEngineConfig cfg = (JMonkeyEngineConfig) config;
+    if (cfg != null && cfg.openXr) {
+      placeOpenXrObserver();
+    }
+  }
+
+  /**
+   * Stand the headset where the desktop camera is, after {@code lookAt} has
+   * aimed that camera at the robot. Eye cameras render {@code rootNode}; the
+   * depth HUD stays on the window.
+   */
+  private void placeOpenXrObserver() {
+    if (stateManager == null || camera == null) {
+      return;
+    }
+    XrAppState xr = stateManager.getState(XrAppState.class);
+    if (xr == null) {
+      return;
+    }
+    camera.updateGeometricState();
+    xr.setObserverPosition(camera.getWorldTranslation().clone());
+    xr.setObserverRotation(camera.getWorldRotation().clone());
   }
 
   /**
@@ -3589,16 +3863,16 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
     int steps = cfg != null && cfg.reachCloudSteps > 1 ? cfg.reachCloudSteps : ReachCloud.DEFAULT_STEPS;
     float voxel = cfg != null && cfg.reachCloudVoxelM > 0f ? cfg.reachCloudVoxelM : ReachCloud.DEFAULT_VOXEL_M;
     List<JointFrame> frames = getArmJointFrames(robot, "left");
-    if (frames.size() < 4) {
-      log.warn("sampleLeftHandReachFromVinMoov — measured {} of 4 left-arm joints", frames.size());
+    if (frames.size() < 5) {
+      log.warn("sampleLeftHandReachFromVinMoov — measured {} of 5 left-arm joints (omoplate through wrist)", frames.size());
       return null;
     }
-    Point3df wrist = getHandWorldTranslation(robot, "left");
-    if (wrist == null) {
-      log.warn("sampleLeftHandReachFromVinMoov — no left wrist node");
+    Point3df grasp = getGraspWorldTranslation(robot, "left");
+    if (grasp == null) {
+      log.warn("sampleLeftHandReachFromVinMoov — no left grasp point");
       return null;
     }
-    PointCloud cloud = ReachCloud.sample(frames, new Point(wrist.x, wrist.y, wrist.z), steps, voxel);
+    PointCloud cloud = ReachCloud.sample(frames, new Point(grasp.x, grasp.y, grasp.z), steps, voxel);
     reachCloudPointCount = cloud.size();
     log.info("Left-hand reach cloud {} voxels from VinMoov {} ({} joint steps, {} m cells)", cloud.size(), robot, steps, voxel);
     return cloud;
@@ -4077,6 +4351,13 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
 
   transient private Thread mainThread;
 
+  /**
+   * Frames left before {@link #bindOpenXrView()} runs on {@code jME3 Main}.
+   * A context restart is applied at the start of the next loop, so the session
+   * must not be created in the same turn that requested the restart.
+   */
+  private transient volatile int openXrBindDelay;
+
   public void simpleInitApp() {
     simpleInitApp(app);
   }
@@ -4322,12 +4603,20 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
       PhysicsTestHelper.createBallShooter(jmeApp, rootNode, bulletAppState.getPhysicsSpace());
     }
 
+    String openXrFailure = syncOpenXrView();
+    if (openXrFailure != null && config != null && ((JMonkeyEngineConfig) config).openXr) {
+      error(openXrFailure);
+    }
   }
 
   public void simpleUpdate(float tpf) {
 
     // start the clock on how much time we will take
     startUpdateTs = System.currentTimeMillis();
+
+    if (openXrBindDelay > 0 && --openXrBindDelay == 0) {
+      bindOpenXrView();
+    }
 
     updateHandPositionHud();
 
@@ -5118,9 +5407,13 @@ public class JMonkeyEngine extends Service<JMonkeyEngineConfig> implements Gatew
       }
       applyNodeMappings(config);
       if (lookAt != null) {
-        cameraLookAt(lookAt);
+        orbitPanOffset.set(0, 0, 0);
+        if (util != null) {
+          util.lookAt(CAMERA, lookAt);
+        }
       }
       ensureChestDepthCameraOnRenderThread(config);
+      placeOpenXrObserver();
     }, 120);
     if (!ok) {
       log.error("loadDelayed scene setup failed or timed out - continuing without full node mappers");
