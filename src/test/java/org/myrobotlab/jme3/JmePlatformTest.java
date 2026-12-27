@@ -14,9 +14,66 @@ import com.jme3.system.Platform;
 public class JmePlatformTest {
 
   @Test
+  public void windowsLeavesLwjglExtractPathUnset() {
+    String os = System.getProperty("os.name", "").toLowerCase();
+    org.junit.Assume.assumeTrue(os.contains("windows"));
+    String key = "org.lwjgl.system.SharedLibraryExtractPath";
+    String previous = System.getProperty(key);
+    System.clearProperty(key);
+    try {
+      JmePlatform.configureLwjglExtractPath();
+      assertEquals(null, System.getProperty(key));
+    } finally {
+      if (previous == null) {
+        System.clearProperty(key);
+      } else {
+        System.setProperty(key, previous);
+      }
+    }
+  }
+
+  @Test
   public void armUsesOpenGl2Not32Core() {
     assertEquals(AppSettings.LWJGL_OPENGL2, JmePlatform.selectRenderer(true));
     assertEquals(AppSettings.LWJGL_OPENGL32, JmePlatform.selectRenderer(false));
+  }
+
+  @Test
+  public void openXrUsesGl45AndDisablesVsyncOnDesktop() {
+    AppSettings settings = new AppSettings(true);
+    JMonkeyEngineConfig config = new JMonkeyEngineConfig();
+    config.openXr = true;
+    JmePlatform.apply(settings, config, false);
+    assertEquals(AppSettings.LWJGL_OPENGL45, settings.getRenderer());
+    assertFalse(settings.isVSync());
+  }
+
+  @Test
+  public void openXrOnArmStaysOnOpenGl2() {
+    AppSettings settings = new AppSettings(true);
+    JMonkeyEngineConfig config = new JMonkeyEngineConfig();
+    config.openXr = true;
+    JmePlatform.apply(settings, config, true);
+    assertEquals(AppSettings.LWJGL_OPENGL2, settings.getRenderer());
+  }
+
+  @Test
+  public void openXrOffKeepsOpenGl32() {
+    AppSettings settings = new AppSettings(true);
+    JMonkeyEngineConfig config = new JMonkeyEngineConfig();
+    JmePlatform.apply(settings, config, false);
+    assertEquals(AppSettings.LWJGL_OPENGL32, settings.getRenderer());
+  }
+
+  @Test
+  public void explicitRendererWinsWhenOpenXrIsOn() {
+    AppSettings settings = new AppSettings(true);
+    JMonkeyEngineConfig config = new JMonkeyEngineConfig();
+    config.openXr = true;
+    config.renderer = AppSettings.LWJGL_OPENGL32;
+    JmePlatform.apply(settings, config, false);
+    assertEquals(AppSettings.LWJGL_OPENGL32, settings.getRenderer());
+    assertFalse(settings.isVSync());
   }
 
   @Test

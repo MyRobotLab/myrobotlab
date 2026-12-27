@@ -2,6 +2,7 @@ package org.myrobotlab.service;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
@@ -43,6 +44,28 @@ public class OakDInstallTest {
     assertTrue(Py4j.venvNeedsDebianPackage("The virtual environment was not created successfully because ensurepip is not available."));
     assertTrue(Py4j.venvNeedsDebianPackage("No module named venv"));
     assertFalse(Py4j.venvNeedsDebianPackage("No matching distribution found for depthai"));
+  }
+
+  @Test
+  public void smartAppControlBlockStepsDownOneRelease() {
+    String blocked = "ImportError: DLL load failed while importing depthai: An Application Control policy has blocked this file.";
+    assertTrue(OakD.blockedByAppControl(blocked));
+    assertFalse(OakD.blockedByAppControl("ModuleNotFoundError: No module named 'depthai'"));
+    assertFalse(OakD.blockedByAppControl(null));
+    // a blocked native module is not fixed by reinstalling the same wheel
+    assertFalse(OakD.needsDepthaiInstall(blocked));
+
+    assertEquals("depthai>=3.2.0,<3.12.0", OakD.depthaiStepDownSpec("3.12.0"));
+    assertEquals("depthai>=3.2.0,<3.2.1", OakD.depthaiStepDownSpec("3.2.1"));
+    assertNull(OakD.depthaiStepDownSpec("3.2.0"));
+    assertNull(OakD.depthaiStepDownSpec("3.1.9"));
+    assertNull(OakD.depthaiStepDownSpec(null));
+    assertNull(OakD.depthaiStepDownSpec("3.12.0rc1"));
+
+    assertTrue(OakD.compareVersions("3.10.0", "3.9.0") > 0);
+    assertTrue(OakD.compareVersions("3.2", "3.2.0") == 0);
+    assertTrue(OakD.compareVersions("2.29.0.0", "3.2.0") < 0);
+    assertTrue(OakD.appControlHint("3.12.0, 3.11.0").contains("Smart App Control"));
   }
 
   @Test

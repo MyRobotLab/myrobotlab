@@ -145,20 +145,37 @@ public final class JmePlatform {
   }
 
   public static void apply(AppSettings settings, JMonkeyEngineConfig config, Platform platform) {
-    boolean arm = platform != null && platform.isArm();
+    apply(settings, config, platform != null && platform.isArm());
+  }
+
+  /**
+   * @param arm true on Raspberry Pi / other ARM boards, where OpenXR and an
+   *            OpenGL 4.5 core context are not available
+   */
+  public static void apply(AppSettings settings, JMonkeyEngineConfig config, boolean arm) {
+    boolean openXr = config != null && config.openXr;
+    if (openXr && arm) {
+      log.info("OpenXR is desktop-only; Raspberry Pi keeps the OpenGL 2 window");
+    }
     String renderer = null;
     if (config != null && config.renderer != null && !config.renderer.isBlank()) {
       renderer = config.renderer.trim();
+    } else if (openXr && !arm) {
+      renderer = AppSettings.LWJGL_OPENGL45;
     } else {
       renderer = selectRenderer(arm);
     }
     settings.setRenderer(renderer);
+    if (openXr && !arm) {
+      // The headset refresh must not wait on the monitor.
+      settings.setVSync(false);
+    }
     if (arm) {
       // sRGB / MSAA configs often fail GLX framebuffer selection on V3D
       settings.setGammaCorrection(false);
       settings.setSamples(0);
     }
-    log.info("JMonkeyEngine renderer {} (arm={})", renderer, arm);
+    log.info("JMonkeyEngine renderer {} (arm={} openXr={})", renderer, arm, openXr);
   }
 
   /**
@@ -227,14 +244,25 @@ public final class JmePlatform {
    * LWJGL extracts {@code .so} files under {@code java.io.tmpdir}. Raspberry Pi
    * OS often mounts {@code /tmp} {@code noexec}, so {@code dlopen} fails and the
    * GLFW window never appears.
+   * <p>
+   * Windows and macOS keep LWJGL's own temp directory. Forcing
+   * {@code libraries/native/lwjgl} there makes an upgrade try to delete a DLL
+   * that is still mapped, and the load fails with {@code AccessDeniedException}
+   * / {@code Failed to locate library: lwjgl.dll}.
    */
   public static void configureLwjglExtractPath() {
     if (System.getProperty("org.lwjgl.system.SharedLibraryExtractPath") != null) {
       return;
     }
-    File dir = new File("libraries/native/lwjgl");
+    String os = System.getProperty("os.name", "").toLowerCase();
+    if (!os.contains("linux")) {
+      return;
+    }
+    // Versioned so a LWJGL bump does not overwrite a .so this process still has open.
+    // Keep in step with JMonkeyEngineMeta's lwjgl version.
+    File dir = new File("libraries/native/lwjgl/3.3.3");
     if (!dir.isDirectory() && !dir.mkdirs()) {
-      dir = new File(System.getProperty("user.home", "."), ".myrobotlab/lwjgl-natives");
+      dir = new File(System.getProperty("user.home", "."), ".myrobotlab/lwjgl-natives/3.3.3");
       dir.mkdirs();
     }
     System.setProperty("org.lwjgl.system.SharedLibraryExtractPath", dir.getAbsolutePath());

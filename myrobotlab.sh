@@ -24,34 +24,51 @@ elif ! command -v java >/dev/null 2>&1; then
     echo found java executable in JAVA_HOME
     JAVA="$JAVA_HOME/bin/java"
   else
-    echo "Java was not found. MyRobotLab requires Java 17.0.20 or newer."
+    echo "Java was not found. MyRobotLab requires Java 17.0.20+, 21.0.12+ or 25+."
     echo "For example: sudo apt install openjdk-17-jdk"
     exit 1
   fi
 fi
 
-# Java 17.0.19 and older ship a Visual C++ runtime that cannot load the OpenCV
-# natives on Windows (UnsatisfiedLinkError on jniopencv_core.dll).
+# ---------------------------------------------------------------------------
+# Java version check.
+#
+# OpenCV 4.13 (JavaCV 1.5.13) is built with Visual Studio 2022. On Windows the
+# JDK's own msvcp140.dll / vcruntime140.dll always take priority, so the JDK
+# build decides whether OpenCV loads; older builds fail with
+#   UnsatisfiedLinkError: jniopencv_core.dll: Can't find dependent libraries
+# The same rule is applied on every platform so one Java works everywhere.
+#
+# Supported: Java 17.0.20+, Java 21.0.12+, Java 25 or newer.
+# Rejected:  below 17, 17.0.19 and older, 21.0.11 and older, and the
+#            end-of-life feature releases 18, 19, 20, 22, 23, 24.
+# ---------------------------------------------------------------------------
 JAVA_SPEC=$("$JAVA" -version 2>&1 | head -1 | cut -d'"' -f2 | sed '/^1\./s///')
 JAVA_MAJOR=$(printf '%s' "$JAVA_SPEC" | cut -d'.' -f1 | cut -d'-' -f1 | cut -d'+' -f1)
 JAVA_UPDATE=$(printf '%s' "$JAVA_SPEC" | cut -d'.' -f3 | cut -d'_' -f1 | cut -d'+' -f1 | cut -d'-' -f1)
 if [ -z "$JAVA_UPDATE" ]; then
   JAVA_UPDATE=0
 fi
+JAVA_UPDATE=$((10#$JAVA_UPDATE))
 
-JAVA_TOO_OLD=0
+JAVA_BAD=""
 if [ "$JAVA_MAJOR" -lt 17 ]; then
-  JAVA_TOO_OLD=1
-elif [ "$JAVA_MAJOR" -eq 17 ] && [ "$((10#$JAVA_UPDATE))" -lt 20 ]; then
-  JAVA_TOO_OLD=1
+  JAVA_BAD="Java ${JAVA_MAJOR} is older than Java 17."
+elif [ "$JAVA_MAJOR" -eq 17 ] && [ "$JAVA_UPDATE" -lt 20 ]; then
+  JAVA_BAD="Java 17 builds before 17.0.20 ship a Visual C++ runtime that is too old for OpenCV."
+elif [ "$JAVA_MAJOR" -eq 21 ] && [ "$JAVA_UPDATE" -lt 12 ]; then
+  JAVA_BAD="Java 21 builds before 21.0.12 ship a Visual C++ runtime that is too old for OpenCV."
+elif [ "$JAVA_MAJOR" -ge 18 ] && [ "$JAVA_MAJOR" -le 20 ]; then
+  JAVA_BAD="Java ${JAVA_MAJOR} is end-of-life and was built with a Visual C++ runtime that is too old for OpenCV."
+elif [ "$JAVA_MAJOR" -ge 22 ] && [ "$JAVA_MAJOR" -le 24 ]; then
+  JAVA_BAD="Java ${JAVA_MAJOR} is end-of-life and may have been built with a Visual C++ runtime that is too old for OpenCV."
 fi
 
-if [ "$JAVA_TOO_OLD" -eq 1 ]; then
-  echo "Your Java version (${JAVA_SPEC}) is too old."
-  echo "MyRobotLab requires Java 17.0.20 or newer."
-  echo "Older Java 17 builds include a Visual C++ runtime that is too old to load the OpenCV native libraries on Windows."
-  echo "Starting OpenCV then fails with: UnsatisfiedLinkError: jniopencv_core.dll: Can't find dependent libraries."
-  echo "Install Java 17.0.20 or later, or a newer release such as Java 21 or 25, and run MyRobotLab with that java."
+if [ -n "$JAVA_BAD" ]; then
+  echo "Your Java version (${JAVA_SPEC}) is not supported."
+  echo "$JAVA_BAD"
+  echo "Starting OpenCV with it fails with: UnsatisfiedLinkError: jniopencv_core.dll: Can't find dependent libraries."
+  echo "MyRobotLab requires Java 17.0.20+, Java 21.0.12+ or Java 25 or newer. Install one of those and run MyRobotLab with it."
   exit 1
 fi
 echo "found java ${JAVA_SPEC}"

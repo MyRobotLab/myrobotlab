@@ -12,9 +12,36 @@ public class JMonkeyEngineConfig extends ServiceConfig {
   /**
    * JME renderer id ({@code LWJGL-OpenGL2}, {@code LWJGL-OpenGL31}, …). Null
    * chooses from the CPU: OpenGL 2.0 on ARM / Raspberry Pi (Mesa is not 3.2
-   * core), OpenGL 3.2 elsewhere.
+   * core), OpenGL 3.2 elsewhere. When {@link #openXr} is on and this is null,
+   * desktop uses OpenGL 4.5.
    */
   public String renderer;
+
+  /**
+   * Stereo OpenXR view of this scene for an Oculus Rift (Meta PC runtime).
+   * Off keeps the desktop window. Ignored on ARM. Do not also run the
+   * OculusRift service; LibOVR and this runtime will fight over the headset.
+   */
+  public boolean openXr = false;
+
+  /**
+   * With {@link #openXr}: track the Oculus Touch controllers (marker + aim ray
+   * per hand), move with the thumbsticks, trigger ray-picks the scene, Y/B
+   * recenters, X/A hides the rays.
+   */
+  public boolean openXrControllers = true;
+
+  /** Left-stick walking speed in meters per second at full deflection. */
+  public float openXrMoveSpeed = 1.5f;
+
+  /**
+   * Degrees per right-stick flick. 0 (the default) turns smoothly at
+   * {@link #openXrSmoothTurnDegPerSec} instead.
+   */
+  public float openXrSnapTurnDeg = 0f;
+
+  /** Smooth-turn rate at full right-stick deflection, degrees per second. */
+  public float openXrSmoothTurnDegPerSec = 60f;
 
 
   /**
@@ -58,8 +85,14 @@ public class JMonkeyEngineConfig extends ServiceConfig {
   public float chestCameraY = 0f;
   public float chestCameraZ = 0.06f;
 
-  /** Local rotation of the chest camera, degrees (pitch, yaw, roll). */
-  public float chestCameraPitchDeg = -8f;
+  /**
+   * Extra rotation relative to the chest plate, degrees (pitch about X, yaw
+   * about Y, roll about Z). Zero keeps the depth cone level with the plate.
+   * The VinMoov {@code topStom} joint is pitched nose-up and the torso mesh
+   * cancels that; the mount copies the mesh, so this pitch is not added on
+   * top of the joint axis.
+   */
+  public float chestCameraPitchDeg = 0f;
   public float chestCameraYawDeg = 0f;
   public float chestCameraRollDeg = 0f;
 
